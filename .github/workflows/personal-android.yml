@@ -39,7 +39,7 @@ jobs:
             test "$(git rev-parse HEAD)" = "$BASE"
             git rev-parse HEAD > "$RUNNER_TEMP/source-commit.txt"
             python3 - <<'PY'
-          import json, os
+          import json, os, re
           from pathlib import Path
           temp=Path(os.environ['RUNNER_TEMP'])
           manifest=json.loads((temp/'patch-bundle.json').read_text())
@@ -56,7 +56,17 @@ jobs:
                       assert source.count(rule['old']) == 1, f"Conflict in PR {entry['pr']} {path}"
                       path.write_text(source.replace(rule['old'],rule['new'],1))
               print(f"Applied PR #{entry['pr']}: {path}")
+          # #39466 used the toolbar constant name from its older base. Fix all three references.
+          composer=Path('apps/mobile/src/features/chat/components/chat-composer.tsx')
+          source=composer.read_text()
+          source,n=re.subn(r'\bTOOLBAR_HEIGHT\b','COMPOSER_TOOLBAR_HEIGHT',source)
+          assert n in (0,3), 'Unexpected toolbar compatibility fix count'
+          assert 'const OPEN_CONTROL_SCALE = (COMPOSER_TOOLBAR_HEIGHT * REST_CONTROL_SCALE) / CONTROL_SIZE;' in source
+          assert not re.search(r'\bTOOLBAR_HEIGHT\b',source)
+          composer.write_text(source)
+          print(f'Chat composer toolbar fix verified: {n} legacy references replaced')
           with (temp/'source-commit.txt').open('a') as f:
+              f.write('Local fix: #39466 toolbar constant compatibility\n')
               for pr in manifest['prs']:
                   f.write(f"PR #{pr['number']}: {pr['head']}\n")
           PY
@@ -104,6 +114,8 @@ jobs:
           root: ${{ github.workspace }}
       - name: Install dependencies
         run: bun install --frozen-lockfile
+      - name: Mobile typecheck before release build
+        run: bun run typecheck:mobile
       - name: Native configuration
         working-directory: apps/mobile
         run: |
