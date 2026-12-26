@@ -3,9 +3,9 @@ on:
   workflow_dispatch:
     inputs:
       pr:
-        description: Upstream PR number (blank = fork main)
+        description: bundle = reviewed PR combination; number = single upstream PR
         type: string
-        default: '40909'
+        default: bundle
 permissions:
   contents: read
 concurrency:
@@ -25,17 +25,49 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-      - name: Select upstream PR
+      - name: Select source and apply reviewed PR bundle
         env:
           PR: ${{ inputs.pr }}
         run: |
           set -euo pipefail
-          if [ -n "$PR" ]; then
+          if [ "$PR" = bundle ] || [ -z "$PR" ]; then
+            cp personal-android-patches.json "$RUNNER_TEMP/patch-bundle.json"
+            BASE=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["base"])' "$RUNNER_TEMP/patch-bundle.json")
+            [[ "$BASE" =~ ^[0-9a-f]{40}$ ]]
+            git fetch --depth=1 https://github.com/openbot-hub/openbot.git "$BASE"
+            git checkout --detach FETCH_HEAD
+            test "$(git rev-parse HEAD)" = "$BASE"
+            git rev-parse HEAD > "$RUNNER_TEMP/source-commit.txt"
+            python3 - <<'PY'
+          import json, os
+          from pathlib import Path
+          temp=Path(os.environ['RUNNER_TEMP'])
+          manifest=json.loads((temp/'patch-bundle.json').read_text())
+          for entry in manifest['files']:
+              path=Path(entry['path'])
+              assert not path.is_absolute() and '..' not in path.parts
+              for rule in entry['rules']:
+                  if 'create' in rule:
+                      assert not path.exists(), str(path)
+                      path.parent.mkdir(parents=True,exist_ok=True)
+                      path.write_text(rule['create'])
+                  else:
+                      source=path.read_text()
+                      assert source.count(rule['old']) == 1, f"Conflict in PR {entry['pr']} {path}"
+                      path.write_text(source.replace(rule['old'],rule['new'],1))
+              print(f"Applied PR #{entry['pr']}: {path}")
+          with (temp/'source-commit.txt').open('a') as f:
+              for pr in manifest['prs']:
+                  f.write(f"PR #{pr['number']}: {pr['head']}\n")
+          PY
+            git diff --check
+          else
             [[ "$PR" =~ ^[0-9]+$ ]]
             git fetch --depth=1 https://github.com/openbot-hub/openbot.git "refs/pull/$PR/head"
             git checkout --detach FETCH_HEAD
+            git rev-parse HEAD > "$RUNNER_TEMP/source-commit.txt"
           fi
-          git rev-parse HEAD | tee "$RUNNER_TEMP/source-commit.txt"
+          cat "$RUNNER_TEMP/source-commit.txt"
       - name: Free disk and add swap
         run: |
           sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/.ghcup /usr/local/share/boost /opt/hostedtoolcache/CodeQL
@@ -54,6 +86,22 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
+      - name: Restore and save dependency and Gradle cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: |
+            ~/.bun/install/cache
+            ~/.gradle/wrapper
+            ~/.gradle/caches/modules-2
+            ~/.gradle/caches/build-cache-1
+          key: personal-android-arm64-v1-${{ hashFiles('bun.lock','apps/mobile/package.json','apps/mobile/app.json') }}
+          restore-keys: personal-android-arm64-v1-
+      - name: Restore native compiler cache
+        uses: ./.github/actions/mobile-compiler-cache
+        with:
+          mode: restore
+          name: personal-android-arm64
+          root: ${{ github.workspace }}
       - name: Install dependencies
         run: bun install --frozen-lockfile
       - name: Native configuration
@@ -85,7 +133,13 @@ jobs:
           printf '%s\n' 'org.gradle.jvmargs=-Xmx6g -XX:MaxMetaspaceSize=2g -Dfile.encoding=UTF-8' 'org.gradle.workers.max=2' 'org.gradle.caching=true' >> ~/.gradle/gradle.properties
       - name: Compile ARM64 APK
         working-directory: apps/mobile/android
-        run: ./gradlew :app:assembleRelease --no-daemon -PreactNativeArchitectures=arm64-v8a --stacktrace
+        run: ./gradlew :app:assembleRelease --no-daemon --build-cache -PreactNativeArchitectures=arm64-v8a --stacktrace
+      - name: Save native compiler cache
+        if: ${{ !cancelled() }}
+        uses: ./.github/actions/mobile-compiler-cache
+        with:
+          mode: save
+          name: personal-android-arm64
       - name: Collect APK
         run: |
           mkdir -p out
