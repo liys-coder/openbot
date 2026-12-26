@@ -1,0 +1,145 @@
+name: Build OpenBot Android APK
+on:
+  workflow_dispatch:
+    inputs:
+      pr:
+        description: Upstream PR number (blank = fork main)
+        type: string
+        default: '40909'
+permissions:
+  contents: read
+concurrency:
+  group: personal-android-build
+  cancel-in-progress: false
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    env:
+      CI: '1'
+      EXPO_PUBLIC_APP_ENV: production
+      OPENBOT_ANDROID_AUTO: '0'
+      ORG_GRADLE_PROJECT_reactNativeArchitectures: arm64-v8a
+      NODE_OPTIONS: --max-old-space-size=4096
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Select upstream PR
+        env:
+          PR: ${{ inputs.pr }}
+        run: |
+          set -euo pipefail
+          if [ -n "$PR" ]; then
+            [[ "$PR" =~ ^[0-9]+$ ]]
+            git fetch --depth=1 https://github.com/openbot-hub/openbot.git "refs/pull/$PR/head"
+            git checkout --detach FETCH_HEAD
+          fi
+          git rev-parse HEAD | tee "$RUNNER_TEMP/source-commit.txt"
+      - name: Free disk and add swap
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/.ghcup /usr/local/share/boost /opt/hostedtoolcache/CodeQL
+          sudo fallocate -l 8G /swapfile-build
+          sudo chmod 600 /swapfile-build
+          sudo mkswap /swapfile-build
+          sudo swapon /swapfile-build
+          df -h
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version-file: .nvmrc
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
+        with:
+          bun-version: '1.4.2'
+      - uses: actions/setup-java@de7274f081f381c8f8158605e0321c36c376e2e6
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+      - name: Native configuration
+        working-directory: apps/mobile
+        run: |
+          set -euo pipefail
+          node <<'JS'
+          const fs = require('fs');
+          const p = 'app.json';
+          const j = JSON.parse(fs.readFileSync(p, 'utf8'));
+          j.expo.name = 'OpenBot Test';
+          j.expo.updates = {enabled: false};
+          j.expo.android.versionCode = Number(process.env.GITHUB_RUN_NUMBER) + 1000;
+          j.expo.plugins = j.expo.plugins.filter(p => p !== './plugins/with-wear-app');
+          fs.writeFileSync(p, JSON.stringify(j, null, 2));
+          JS
+          rm -f google-services.json
+          bunx expo prebuild --platform android --no-install
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          p=Path('android/app/build.gradle')
+          s=p.read_text()
+          s,n=re.subn(r'applicationId\s+["\x27]run\.openbot\.mobile["\x27]', 'applicationId "run.openbot.mobile.personal"',s)
+          assert n==1, 'Expected one applicationId'
+          p.write_text(s)
+          PY
+          mkdir -p ~/.gradle
+          printf '%s\n' 'org.gradle.jvmargs=-Xmx6g -XX:MaxMetaspaceSize=2g -Dfile.encoding=UTF-8' 'org.gradle.workers.max=2' 'org.gradle.caching=true' >> ~/.gradle/gradle.properties
+      - name: Compile ARM64 APK
+        working-directory: apps/mobile/android
+        run: ./gradlew :app:assembleRelease --no-daemon -PreactNativeArchitectures=arm64-v8a --stacktrace
+      - name: Collect APK
+        run: |
+          mkdir -p out
+          apk="$(find apps/mobile/android/app/build/outputs/apk/release -name '*.apk' -type f | head -n 1)"
+          test -n "$apk"
+          cp "$apk" out/openbot.apk
+          cp "$RUNNER_TEMP/source-commit.txt" out/
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: unsigned-build
+          path: out/
+          retention-days: 1
+  sign:
+    needs: build
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/download-artifact@v5
+        with:
+          name: unsigned-build
+          path: input
+      - name: Sign and verify APK
+        env:
+          SIGNING_PKCS8: ${{ secrets.OPENBOT_SIGNING_PKCS8 }}
+        run: |
+          set -euo pipefail
+          umask 077
+          test -n "$SIGNING_PKCS8"
+          printf '%s' "$SIGNING_PKCS8" | base64 -d > "$RUNNER_TEMP/key.der"
+          unset SIGNING_PKCS8
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+          from datetime import datetime, timezone
+          from cryptography import x509
+          from cryptography.hazmat.primitives import hashes, serialization
+          from cryptography.x509.oid import NameOID
+          root = Path(os.environ['RUNNER_TEMP'])
+          key = serialization.load_der_private_key((root/'key.der').read_bytes(), password=None)
+          name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, 'OpenBot Personal APK')])
+          cert = (x509.CertificateBuilder().subject_name(name).issuer_name(name).public_key(key.public_key())
+              .serial_number(1).not_valid_before(datetime(2026,1,1,tzinfo=timezone.utc))
+              .not_valid_after(datetime(2056,1,1,tzinfo=timezone.utc)).sign(key, hashes.SHA256()))
+          (root/'cert.pem').write_bytes(cert.public_bytes(serialization.Encoding.PEM))
+          PY
+          tools="$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort -V | tail -1)"
+          test -x "$tools"
+          mkdir -p signed
+          "$tools" sign --key "$RUNNER_TEMP/key.der" --cert "$RUNNER_TEMP/cert.pem" --out signed/OpenBot-Test.apk input/openbot.apk
+          "$tools" verify --verbose --print-certs signed/OpenBot-Test.apk
+          rm -f "$RUNNER_TEMP/key.der" "$RUNNER_TEMP/cert.pem"
+          cp input/source-commit.txt signed/
+          sha256sum signed/OpenBot-Test.apk > signed/SHA256SUMS.txt
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: OpenBot-Test-APK
+          path: signed/
+          retention-days: 7
