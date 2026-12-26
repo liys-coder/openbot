@@ -1,0 +1,283 @@
+{
+  "base": "b43e14e74222ede0474237060a8db2c3b69972ae",
+  "prs": [
+    {
+      "number": 40909,
+      "head": "d4748fd3e1d1b6d506066f5b4241ac6908fcfceb"
+    },
+    {
+      "number": 39466,
+      "head": "093be97830a6dc02bb44c79659b938b44079829b"
+    },
+    {
+      "number": 39549,
+      "head": "cc9408f9d47c3844284cec3e0ee4d97f6567e28c"
+    },
+    {
+      "number": 40973,
+      "head": "80e86b08ba61df133b3c24e95746fe099b48e863"
+    }
+  ],
+  "files": [
+    {
+      "pr": 40909,
+      "path": "apps/mobile/changelog.d/mobile-triage-39616.md",
+      "rules": [
+        {
+          "create": "### Fixed\n\n- Agent chats and threads now show the updates that an agent writes after its first answer, also its replies to\n  the messages that you send while it works. Before, these updates showed only in Thinking.\n"
+        }
+      ]
+    },
+    {
+      "pr": 40909,
+      "path": "apps/mobile/src/features/chat/model/chat-messages.ts",
+      "rules": [
+        {
+          "old": "  progressUpdates: ProgressUpdates | undefined,\n  provider: AgentProviderRef | undefined,\n  shown: Set<string>,\n  asidesWithLaterNote: ReadonlySet<string> = NO_ASIDE_NOTES,\n): boolean {\n  return (\n    (progressUpdates !== undefined &&\n      shownProgressUpdate(message, progressUpdates, provider, shown, asidesWithLaterNote)) ||\n    shownVisualUpdate(message, shown)\n  );\n}",
+          "new": "  progressUpdates: ProgressUpdates | undefined,\n  provider: AgentProviderRef | undefined,\n  shown: Set<string>,\n): boolean {\n  return (\n    (progressUpdates !== undefined && shownProgressUpdate(message, progressUpdates, provider, shown, NO_ASIDE_NOTES)) ||\n    shownVisualUpdate(message, shown)\n  );\n}"
+        },
+        {
+          "old": "  return !answer || message.createdAt <= answer;\n}\n\nfunction progressBubble(id: string, message: ConversationMessage): Extract<ChatMessage, { kind: \"message\" }> {\n  return {\n    id,",
+          "new": "  return !answer || message.createdAt <= answer;\n}\n\nfunction shownAgentChatUpdate(\n  message: ConversationMessage,\n  answered: ReadonlyMap<string, string>,\n  progressUpdates: ProgressUpdates | undefined,\n  shown: Set<string>,\n  asidesWithLaterNote: ReadonlySet<string>,\n): boolean {\n  return (\n    (progressUpdates !== undefined &&\n      shownProgressUpdate(message, progressUpdates, progressUpdates.provider(undefined), shown, asidesWithLaterNote)) ||\n    (beforeAnswer(message, answered) && shownVisualUpdate(message, shown))\n  );\n}\n\nfunction progressBubble(id: string, message: ConversationMessage): Extract<ChatMessage, { kind: \"message\" }> {\n  return {\n    id,"
+        },
+        {
+          "old": "        thinkingByTurn.set(key, thinking);\n        result.push(thinking);\n      }\n      const update =\n        beforeAnswer(message, answered) &&\n        shownUpdate(\n          message,\n          progressUpdates,\n          progressUpdates?.provider(undefined),\n          shownNotes(key),\n          asidesWithLaterNote,\n        );\n      thinking.steps.push({\n        id: message.id,\n        text: cleanedStepText(message),",
+          "new": "        thinkingByTurn.set(key, thinking);\n        result.push(thinking);\n      }\n      const update = shownAgentChatUpdate(message, answered, progressUpdates, shownNotes(key), asidesWithLaterNote);\n      thinking.steps.push({\n        id: message.id,\n        text: cleanedStepText(message),"
+        },
+        {
+          "old": "  const ordered = channelAuthor ? messages : sortedConversationMessages(messages);\n  const answered = answerTimes(ordered);\n  const shownNotes = turnShownNotes(ordered);\n  const asidesWithLaterNote = channelAuthor\n    ? NO_ASIDE_NOTES\n    : claudeAsideNotesWithLaterNote(ordered.map((message) => message.id));\n  for (const message of ordered)\n    if (\n      message.author === \"assistant\" &&\n      message.itemType === \"commentary\" &&\n      !message.routine &&\n      message.text.trim() &&\n      beforeAnswer(message, answered) &&\n      shownUpdate(\n        message,\n        progressUpdates,\n        progressUpdates.provider(channelAuthor?.(message)),\n        shownNotes(message.turnId ?? message.id),\n        asidesWithLaterNote,\n      )\n    )\n      ids.add(message.id);\n  return ids;",
+          "new": "  const ordered = channelAuthor ? messages : sortedConversationMessages(messages);\n  const answered = answerTimes(ordered);\n  const shownNotes = turnShownNotes(ordered);\n  const asidesWithLaterNote = claudeAsideNotesWithLaterNote(ordered.map((message) => message.id));\n  const showsUpdate = (message: ConversationMessage) => {\n    const shown = shownNotes(message.turnId ?? message.id);\n    if (!channelAuthor) return shownAgentChatUpdate(message, answered, progressUpdates, shown, asidesWithLaterNote);\n    return (\n      beforeAnswer(message, answered) &&\n      shownUpdate(message, progressUpdates, progressUpdates.provider(channelAuthor(message)), shown)\n    );\n  };\n  for (const message of ordered)\n    if (\n      message.author === \"assistant\" &&\n      message.itemType === \"commentary\" &&\n      !message.routine &&\n      message.text.trim() &&\n      showsUpdate(message)\n    )\n      ids.add(message.id);\n  return ids;"
+        }
+      ]
+    },
+    {
+      "pr": 40909,
+      "path": "scripts/codex-command-steer-e2e.ts",
+      "rules": [
+        {
+          "old": "import { mkdir, mkdtemp, rm, writeFile } from \"node:fs/promises\";\nimport { createServer } from \"node:http\";\nimport { join, resolve } from \"node:path\";\nimport { AGENT_PROVIDERS } from \"@openbot/contracts/ipc\";\nimport { readCapturedSteps } from \"../src/backend/agent/handoff-tool-steps\";\nimport { CodexAppServerClient } from \"../src/backend/app-server-client\";\nimport { resolveCodexCli } from \"../src/backend/cli\";",
+          "new": "import { mkdir, mkdtemp, rm, writeFile } from \"node:fs/promises\";\nimport { createServer } from \"node:http\";\nimport { join, resolve } from \"node:path\";\nimport { AGENT_PROVIDERS, type ConversationMessage } from \"@openbot/contracts/ipc\";\nimport { readCapturedSteps } from \"../src/backend/agent/handoff-tool-steps\";\nimport { CodexAppServerClient } from \"../src/backend/app-server-client\";\nimport { resolveCodexCli } from \"../src/backend/cli\";"
+        },
+        {
+          "old": "const { AgentStore } = await import(\"../src/backend/agent-store\");\nconst { MailboxStore } = await import(\"../src/backend/mailbox-store\");\nconst { OpenBotDatabase } = await import(\"../src/backend/openbot-database\");\n\nconst turns = new Map<string, { client: CodexAppServerClient; threadId: string }>();\nconst turnEnds: string[] = [];",
+          "new": "const { AgentStore } = await import(\"../src/backend/agent-store\");\nconst { MailboxStore } = await import(\"../src/backend/mailbox-store\");\nconst { OpenBotDatabase } = await import(\"../src/backend/openbot-database\");\nconst { progressUpdateIds, projectChatMessages } = await import(\"../apps/mobile/src/features/chat/model/chat-messages\");\n\nconst turns = new Map<string, { client: CodexAppServerClient; threadId: string }>();\nconst turnEnds: string[] = [];"
+        },
+        {
+          "old": "  keptMessageOrder: false,\n  keptWorkHistory: false,\n  keptIdleCommand: false,\n  steeredQueuedMessage: false,\n  recoveredCommandOutput: false,\n  stoppedAfterSteer: false,",
+          "new": "  keptMessageOrder: false,\n  keptWorkHistory: false,\n  keptIdleCommand: false,\n  phoneShowsUpdateAfterAnswer: false,\n  steeredQueuedMessage: false,\n  recoveredCommandOutput: false,\n  stoppedAfterSteer: false,"
+        },
+        {
+          "old": "      const note = history.split(\"OpenBot interrupted only the wait.\").at(-1)?.split(\"</openbot_steer>\")[0] ?? \"\";\n      for (const id of ids) assert.ok(note.includes(String(id)), `Missing ${name} terminal ${id}.`);\n      if (polling) assert.match(note, /only the IDs/u);\n      return [reply(pairReply(name), \"commentary\"), batch()];\n    }\n    if (name === \"reversed\" && step === 3) {\n      pair.deliveryMs.push(Date.now() - sentAt);",
+          "new": "      const note = history.split(\"OpenBot interrupted only the wait.\").at(-1)?.split(\"</openbot_steer>\")[0] ?? \"\";\n      for (const id of ids) assert.ok(note.includes(String(id)), `Missing ${name} terminal ${id}.`);\n      if (polling) assert.match(note, /only the IDs/u);\n      return [reply(pairReply(name), name === \"reversed\" ? \"final_answer\" : \"commentary\"), batch()];\n    }\n    if (name === \"reversed\" && step === 3) {\n      pair.deliveryMs.push(Date.now() - sentAt);"
+        },
+        {
+          "old": "  assert.equal(probes, 1, \"The host checked the quiet command.\");\n}\n\nfunction alive(name: string) {\n  const pid = Number(readFileSync(join(root, `${name}.pid`), \"utf8\").trim());\n  assert.ok(Number.isSafeInteger(pid) && pid > 0, \"A command must run once.\");",
+          "new": "  assert.equal(probes, 1, \"The host checked the quiet command.\");\n}\n\nfunction checkPhoneUpdateAfterAnswer(messages: ConversationMessage[]) {\n  const answer = messages.find((message) => message.text === pairReply(\"reversed\"));\n  const update = messages.find((message) => message.text === SECOND_ACK);\n  assert.equal(answer?.itemType, \"final_answer\");\n  assert.equal(update?.itemType, \"commentary\");\n  assert.equal(update.turnId, answer.turnId);\n  const natural = { provider: () => \"codex\" as const };\n  const shown = (updates?: typeof natural) =>\n    projectChatMessages(messages, null, null, updates).flatMap((row) => (row.kind === \"message\" ? [row.body] : []));\n  assert.deepEqual(shown(natural).slice(-3), [pairReply(\"reversed\"), SECOND_UPDATE, SECOND_ACK]);\n  assert.ok(progressUpdateIds(messages, natural).has(update.id));\n  assert.ok(!progressUpdateIds(messages, natural, () => \"channel-agent\").has(update.id));\n  assert.ok(!shown().includes(SECOND_ACK));\n  report.phoneShowsUpdateAfterAnswer = true;\n}\n\nfunction alive(name: string) {\n  const pid = Number(readFileSync(join(root, `${name}.pid`), \"utf8\").trim());\n  assert.ok(Number.isSafeInteger(pid) && pid > 0, \"A command must run once.\");"
+        },
+        {
+          "old": "          \"a second message with one command left\",\n          async () => report.waits === initial.waits + 2 && (await received(SECOND_ACK)),\n        );\n        assert.equal((await snapshot()).activeTurnId, turn);\n        assert.ok(alive(left));\n      }\n      await finish(left);\n      await waitFor(",
+          "new": "          \"a second message with one command left\",\n          async () => report.waits === initial.waits + 2 && (await received(SECOND_ACK)),\n        );\n        const updated = await snapshot();\n        assert.equal(updated.activeTurnId, turn);\n        assert.ok(alive(left));\n        checkPhoneUpdateAfterAnswer(updated.messages);\n      }\n      await finish(left);\n      await waitFor("
+        }
+      ]
+    },
+    {
+      "pr": 39466,
+      "path": "apps/mobile/changelog.d/fix-mobile-composer-control-alignment.md",
+      "rules": [
+        {
+          "create": "### Fixed\n\n- The open message box now keeps the send and attachment buttons centered in its rounded ends with\n  the same size ratio as when it is closed. Before, the open send button sat slightly to the left\n  and looked larger relative to the bar.\n"
+        }
+      ]
+    },
+    {
+      "pr": 39466,
+      "path": "apps/mobile/src/features/chat/components/chat-composer.tsx",
+      "rules": [
+        {
+          "old": "const CONTROL_GAP = 4;\nconst REST_TEXT_GAP = 10;\nconst REST_CONTROL_SCALE = 0.8;\n\nconst VOICE_BUTTON_SIZE = 64;\nconst CARD_RADIUS = 24;",
+          "new": "const CONTROL_GAP = 4;\nconst REST_TEXT_GAP = 10;\nconst REST_CONTROL_SCALE = 0.8;\nconst OPEN_CONTROL_SCALE = (TOOLBAR_HEIGHT * REST_CONTROL_SCALE) / CONTROL_SIZE;\nconst OPEN_CONTROL_SHIFT = TOOLBAR_PADDING + (CONTROL_SIZE - TOOLBAR_HEIGHT) / 2;\nconst CONTROL_VERTICAL_INSET = (TOOLBAR_HEIGHT - CONTROL_SIZE) / 2;\n\nconst VOICE_BUTTON_SIZE = 64;\nconst CARD_RADIUS = 24;"
+        },
+        {
+          "old": "  const barWidth = useColumnWidth() - insets.left - insets.right;\n  const lineHeight = 22 * fontScale;\n  const leadingInset = attachments ? ROW_CONTROL_INSET : FIELD_INSET;\n  const trailingInset = ROW_CONTROL_INSET + (dictationMic ? CONTROL_SIZE + CONTROL_GAP : 0);\n  const rowTextWidth = barWidth - BAR_INSET * 2 - trailingInset - leadingInset;\n  const [wrap, setWrap] = useState({ lines: 1, width: 0, height: lineHeight });\n  const stacked = dictating || wrap.lines > 1 || wrap.width > rowTextWidth;",
+          "new": "  const barWidth = useColumnWidth() - insets.left - insets.right;\n  const lineHeight = 22 * fontScale;\n  const leadingInset = attachments ? ROW_CONTROL_INSET : FIELD_INSET;\n  const trailingInset = ROW_CONTROL_INSET + (dictationMic ? (CONTROL_SIZE + CONTROL_GAP) * OPEN_CONTROL_SCALE : 0);\n  const rowTextWidth = barWidth - BAR_INSET * 2 - trailingInset - leadingInset;\n  const [wrap, setWrap] = useState({ lines: 1, width: 0, height: lineHeight });\n  const stacked = dictating || wrap.lines > 1 || wrap.width > rowTextWidth;"
+        },
+        {
+          "old": "  });\n  const controlStyle = useAnimatedStyle(() => {\n    const progress = expansion.get();\n    const x = interpolate(progress, [0, 1], [restControlShift, 0]);\n    const y = interpolate(progress, [0, 1], [restControlOffset, 0]);\n    const scale = interpolate(progress, [0, 1], [REST_CONTROL_SCALE, 1]);\n    return {\n      transform: [{ translateX: END_X * (x + micSlack * (1 - scale)) }, { translateY: y }, { scale }],\n      opacity: interpolate(morph.get(), [0, 0.4], [1, 0], Extrapolation.CLAMP),",
+          "new": "  });\n  const controlStyle = useAnimatedStyle(() => {\n    const progress = expansion.get();\n    const x = interpolate(progress, [0, 1], [restControlShift, OPEN_CONTROL_SHIFT]);\n    const y = interpolate(progress, [0, 1], [restControlOffset, 0]);\n    const scale = interpolate(progress, [0, 1], [REST_CONTROL_SCALE, OPEN_CONTROL_SCALE]);\n    return {\n      transform: [{ translateX: END_X * (x + micSlack * (1 - scale)) }, { translateY: y }, { scale }],\n      opacity: interpolate(morph.get(), [0, 0.4], [1, 0], Extrapolation.CLAMP),"
+        },
+        {
+          "old": "    return {\n      opacity: interpolate(voiced, [0, 0.3], [1, 0], Extrapolation.CLAMP) * (1 - dictationPresence.get()),\n      transform: [\n        { translateX: END_X * ((cardWidth - width) / 2 - interpolate(progress, [0, 1], [restControlShift, 0])) },\n        { translateY: interpolate(progress, [0, 1], [restControlOffset, 0]) },\n        { scale: interpolate(progress, [0, 1], [REST_CONTROL_SCALE, 1]) },\n      ],\n    };\n  });",
+          "new": "    return {\n      opacity: interpolate(voiced, [0, 0.3], [1, 0], Extrapolation.CLAMP) * (1 - dictationPresence.get()),\n      transform: [\n        {\n          translateX:\n            END_X * ((cardWidth - width) / 2 - interpolate(progress, [0, 1], [restControlShift, OPEN_CONTROL_SHIFT])),\n        },\n        { translateY: interpolate(progress, [0, 1], [restControlOffset, 0]) },\n        { scale: interpolate(progress, [0, 1], [REST_CONTROL_SCALE, OPEN_CONTROL_SCALE]) },\n      ],\n    };\n  });"
+        },
+        {
+          "old": "    transform: [{ rotate: `${45 * menuMotion.get()}deg` }],\n  }));\n  const restingPlus = resizes && !hasDraft && !focused && !replyActive;\n  const plusDrawn = CONTROL_SIZE * (restingPlus ? REST_CONTROL_SCALE : 1);\n  const plusInset = (CONTROL_SIZE - plusDrawn) / 2;\n  const attachmentAnchor = {\n    left:\n      (END_X === 1 ? insets.left : insets.right) +\n      BAR_INSET +\n      TOOLBAR_PADDING +\n      plusInset +\n      (restingPlus ? (cardWidth - restWidth) / 2 - restControlShift : 0),\n    bottom: composerBottomGap(bottomInset) + 4 + plusInset - (restingPlus ? restControlOffset : 0),\n    size: plusDrawn,\n    barStart: (END_X === 1 ? insets.left : insets.right) + BAR_INSET + (restingPlus ? (cardWidth - restWidth) / 2 : 0),\n    barTop:",
+          "new": "    transform: [{ rotate: `${45 * menuMotion.get()}deg` }],\n  }));\n  const restingPlus = resizes && !hasDraft && !focused && !replyActive;\n  const plusDrawn = CONTROL_SIZE * (restingPlus ? REST_CONTROL_SCALE : OPEN_CONTROL_SCALE);\n  const plusInset = (CONTROL_SIZE - plusDrawn) / 2;\n  const attachmentAnchor = {\n    left:\n      (END_X === 1 ? insets.left : insets.right) +\n      BAR_INSET +\n      TOOLBAR_PADDING +\n      plusInset +\n      (restingPlus ? (cardWidth - restWidth) / 2 - restControlShift : -OPEN_CONTROL_SHIFT),\n    bottom: composerBottomGap(bottomInset) + CONTROL_VERTICAL_INSET + plusInset - (restingPlus ? restControlOffset : 0),\n    size: plusDrawn,\n    barStart: (END_X === 1 ? insets.left : insets.right) + BAR_INSET + (restingPlus ? (cardWidth - restWidth) / 2 : 0),\n    barTop:"
+        },
+        {
+          "old": "                  <DictationStrip\n                    level={dictation.level}\n                    presence={dictationPresence}\n                    right={TOOLBAR_PADDING + 2 * (CONTROL_SIZE + CONTROL_GAP)}\n                    foreground={String(foreground)}\n                    accent={accentFill}\n                  />",
+          "new": "                  <DictationStrip\n                    level={dictation.level}\n                    presence={dictationPresence}\n                    right={ROW_CONTROL_INSET + (CONTROL_SIZE + CONTROL_GAP) * OPEN_CONTROL_SCALE}\n                    foreground={String(foreground)}\n                    accent={accentFill}\n                  />"
+        },
+        {
+          "old": "            accessibilityElementsHidden={voiceOpen || dictating}\n            importantForAccessibility={voiceOpen || dictating ? \"no-hide-descendants\" : \"auto\"}\n            style={[\n              { position: \"absolute\", left: insets.left + BAR_INSET + 8, bottom: composerBottomGap(bottomInset) + 4 },\n              plusStyle,\n            ]}\n          >",
+          "new": "            accessibilityElementsHidden={voiceOpen || dictating}\n            importantForAccessibility={voiceOpen || dictating ? \"no-hide-descendants\" : \"auto\"}\n            style={[\n              {\n                position: \"absolute\",\n                left: insets.left + BAR_INSET + TOOLBAR_PADDING,\n                bottom: composerBottomGap(bottomInset) + CONTROL_VERTICAL_INSET,\n              },\n              plusStyle,\n            ]}\n          >"
+        }
+      ]
+    },
+    {
+      "pr": 39549,
+      "path": "apps/mobile/changelog.d/fix-mobile-swipe-action-circle-overshoot.md",
+      "rules": [
+        {
+          "create": "### Fixed\n\n- Swiping an agent or email row left now adds overshoot resistance and caps the circular action\n  button at full size so it stays a clean circle. Before, pulling past the action button moved the\n  row without resistance and scaled the circle past the row height, clipping its top and bottom.\n"
+        }
+      ]
+    },
+    {
+      "pr": 39549,
+      "path": "apps/mobile/src/shared/components/swipe-action-row.tsx",
+      "rules": [
+        {
+          "old": "import { Pressable, View } from \"react-native\";\nimport { GestureDetector, type PanGesture } from \"react-native-gesture-handler\";\nimport ReanimatedSwipeable from \"react-native-gesture-handler/ReanimatedSwipeable\";\nimport Animated, { type SharedValue, useAnimatedStyle } from \"react-native-reanimated\";\nimport { type MenuAction, MenuView } from \"@/shared/components/menu-view\";\nimport { SWIPE_ACTION_WIDTH, useRowSwipe } from \"@/shared/components/use-row-swipe\";\nimport { useReducedMotion } from \"@/shared/lib/motion\";\nimport { END_X } from \"@/shared/lib/text-direction\";\n\ninterface SwipeLabel {\n  label: string;\n  icon: ReactNode;",
+          "new": "import { Pressable, View } from \"react-native\";\nimport { GestureDetector, type PanGesture } from \"react-native-gesture-handler\";\nimport ReanimatedSwipeable from \"react-native-gesture-handler/ReanimatedSwipeable\";\nimport Animated, { Extrapolation, interpolate, type SharedValue, useAnimatedStyle } from \"react-native-reanimated\";\nimport { type MenuAction, MenuView } from \"@/shared/components/menu-view\";\nimport { SWIPE_ACTION_WIDTH, useRowSwipe } from \"@/shared/components/use-row-swipe\";\nimport { useReducedMotion } from \"@/shared/lib/motion\";\nimport { END_X } from \"@/shared/lib/text-direction\";\n\nconst OVERSHOOT_FRICTION = 4;\n\ninterface SwipeLabel {\n  label: string;\n  icon: ReactNode;"
+        },
+        {
+          "old": "}) {\n  const reducedMotion = useReducedMotion();\n  const { commitDistance, revealed } = swipe;\n  const circleStyle = useAnimatedStyle(() => ({\n    transform: [\n      {\n        scale: reducedMotion\n          ? 1\n          : 0.65 + Math.min(1, Math.max(0, (-translation.get() * END_X) / commitDistance)) * 0.55,\n      },\n    ],\n  }));",
+          "new": "}) {\n  const reducedMotion = useReducedMotion();\n  const { commitDistance, revealed } = swipe;\n  const commitTranslation = revealDistance + (commitDistance - revealDistance) / OVERSHOOT_FRICTION;\n  const circleStyle = useAnimatedStyle(() => ({\n    transform: [\n      {\n        scale: reducedMotion\n          ? 1\n          : interpolate(\n              -translation.get() * END_X,\n              [0, revealDistance, commitTranslation],\n              [0.65, 1, 1.1],\n              Extrapolation.CLAMP,\n            ),\n      },\n    ],\n  }));"
+        },
+        {
+          "old": "    <>\n      <Animated.View\n        pointerEvents=\"none\"\n        className=\"absolute size-16 rounded-full\"\n        style={[{ backgroundColor: background }, circleStyle]}\n      />\n      {icon}",
+          "new": "    <>\n      <Animated.View\n        pointerEvents=\"none\"\n        className=\"absolute size-15 rounded-full\"\n        style={[{ backgroundColor: background }, circleStyle]}\n      />\n      {icon}"
+        },
+        {
+          "old": "        overshootLeft={END_X === -1}\n        rightThreshold={SWIPE_ACTION_WIDTH / 2}",
+          "new": "        overshootLeft={END_X === -1}\n        overshootFriction={OVERSHOOT_FRICTION}\n        rightThreshold={SWIPE_ACTION_WIDTH / 2}"
+        }
+      ]
+    },
+    {
+      "pr": 40973,
+      "path": "apps/mobile/DESIGN.md",
+      "rules": [
+        {
+          "old": "- `ChatBackdropLayer` draws the choice, then the base color of the scene over it by the Calm–Vivid\n  strength: most where the messages are in a chat. The base color replaces the chat background\n  color, as on the desktop, and Settings disables that color while a backdrop shows.\n- With a backdrop, Home shows the backdrop behind the big header and the pinned agents, and the\n  list is a card with a 28 pt rounded top and no shadow (`home-backdrop-card.tsx`). The backdrop is a\n  fixed layer under the clear list (`HomeBackdropBand`, down to the top of the card at rest), so the",
+          "new": "- `ChatBackdropLayer` draws the choice, then the base color of the scene over it by the Calm–Vivid\n  strength: most where the messages are in a chat. The base color replaces the chat background\n  color, as on the desktop, and Settings disables that color while a backdrop shows.\n- Threads and side questions show the backdrop and the chat background color of the main chat. Each\n  screen with chat messages takes its color from `useChatScreenBackground` and draws\n  `ChatBackdropLayer`.\n- With a backdrop, Home shows the backdrop behind the big header and the pinned agents, and the\n  list is a card with a 28 pt rounded top and no shadow (`home-backdrop-card.tsx`). The backdrop is a\n  fixed layer under the clear list (`HomeBackdropBand`, down to the top of the card at rest), so the"
+        }
+      ]
+    },
+    {
+      "pr": 40973,
+      "path": "apps/mobile/changelog.d/mobile-triage-39842.md",
+      "rules": [
+        {
+          "create": "### Fixed\n\n- Threads and side questions now show the chat background color or the backdrop that you chose, the same as the main chat.\n"
+        }
+      ]
+    },
+    {
+      "pr": 40973,
+      "path": "apps/mobile/src/features/chat/components/chat-backdrop-layer.tsx",
+      "rules": [
+        {
+          "old": "  type ChatBackdropChoice,\n  useChatBackdrop,\n} from \"@/features/settings/model/chat-backdrop\";\nimport { tintedReplyColor, useMessageColor } from \"@/features/settings/model/message-color\";\nimport { useLoopingMotion } from \"@/shared/lib/motion\";\nimport { useAppForeground } from \"@/shared/lib/use-app-foreground\";",
+          "new": "  type ChatBackdropChoice,\n  useChatBackdrop,\n} from \"@/features/settings/model/chat-backdrop\";\nimport { useChatBackgroundColor } from \"@/features/settings/model/chat-background\";\nimport { tintedReplyColor, useMessageColor } from \"@/features/settings/model/message-color\";\nimport { useLoopingMotion } from \"@/shared/lib/motion\";\nimport { useAppForeground } from \"@/shared/lib/use-app-foreground\";"
+        },
+        {
+          "old": "  return background;\n}\n\nfunction useShownBackdrop(): ChatBackdropChoice {\n  const choice = useChatBackdrop((state) => (state.ready ? state.choice : \"none\"));\n  return choice === \"agent\" && !HtmlPage ? \"none\" : choice;",
+          "new": "  return background;\n}\n\nexport function useChatScreenBackground(): string {\n  const backdropBase = useChatBackdropBase();\n  const pickedBackground = useChatBackgroundColor();\n  const background = String(useThemeColor(\"background\"));\n  return backdropBase ?? pickedBackground ?? background;\n}\n\nfunction useShownBackdrop(): ChatBackdropChoice {\n  const choice = useChatBackdrop((state) => (state.ready ? state.choice : \"none\"));\n  return choice === \"agent\" && !HtmlPage ? \"none\" : choice;"
+        }
+      ]
+    },
+    {
+      "pr": 40973,
+      "path": "apps/mobile/src/features/chat/components/chat-view.tsx",
+      "rules": [
+        {
+          "old": "import { useChatBackgroundColor } from \"@/features/settings/model/chat-background\";\n",
+          "new": ""
+        },
+        {
+          "old": "  QuestionSecretComposer,\n} from \"./browser-secret-card\";\nimport { ChatAttachmentPanel } from \"./chat-attachment-panel\";\nimport { ChatBackdropLayer, useChatBackdropBase } from \"./chat-backdrop-layer\";\nimport { ChatBackdropUndo } from \"./chat-backdrop-undo\";\nimport type { OutboxRowStatus } from \"./chat-outbox-status\";\nimport { ChatQueueButton } from \"./chat-queue-button\";",
+          "new": "  QuestionSecretComposer,\n} from \"./browser-secret-card\";\nimport { ChatAttachmentPanel } from \"./chat-attachment-panel\";\nimport { ChatBackdropLayer, useChatScreenBackground } from \"./chat-backdrop-layer\";\nimport { ChatBackdropUndo } from \"./chat-backdrop-undo\";\nimport type { OutboxRowStatus } from \"./chat-outbox-status\";\nimport { ChatQueueButton } from \"./chat-queue-button\";"
+        },
+        {
+          "old": "  const server = useMobileWorkspaceSelector((current) => current.servers.find((item) => item.id === target.serverId));\n  const insets = useSafeAreaInsets();\n  const keyboardOffset = composerKeyboardOffset(insets.bottom);\n  const [foreground, muted, fieldBackground, raised, action, actionForeground, background] = useThemeColor([\n    \"foreground\",\n    \"muted\",\n    \"default\",\n    \"surface-tertiary\",\n    \"accent\",\n    \"accent-foreground\",\n    \"background\",\n  ]);\n  const [replyTarget, setReplyTarget] = useState<ChatBubbleMessage | null>(null);\n  const [selection, setSelection] = useState<{ message: ChatBubbleMessage; selected: string } | null>(null);",
+          "new": "  const server = useMobileWorkspaceSelector((current) => current.servers.find((item) => item.id === target.serverId));\n  const insets = useSafeAreaInsets();\n  const keyboardOffset = composerKeyboardOffset(insets.bottom);\n  const [foreground, muted, fieldBackground, raised, action, actionForeground] = useThemeColor([\n    \"foreground\",\n    \"muted\",\n    \"default\",\n    \"surface-tertiary\",\n    \"accent\",\n    \"accent-foreground\",\n  ]);\n  const [replyTarget, setReplyTarget] = useState<ChatBubbleMessage | null>(null);\n  const [selection, setSelection] = useState<{ message: ChatBubbleMessage; selected: string } | null>(null);"
+        },
+        {
+          "old": "      ? questionForm\n      : undefined;\n  const dark = useColorScheme() === \"dark\";\n  const backdropBase = useChatBackdropBase();\n  const pickedBackground = useChatBackgroundColor();\n  const chatBackground = backdropBase ?? pickedBackground ?? background;\n  const voiceColors = useMemo(\n    () =>\n      voiceAgent",
+          "new": "      ? questionForm\n      : undefined;\n  const dark = useColorScheme() === \"dark\";\n  const chatBackground = useChatScreenBackground();\n  const voiceColors = useMemo(\n    () =>\n      voiceAgent"
+        },
+        {
+          "old": "                />\n              ) : null}\n              <ChatMessageList\n                bubbleSurface={String(chatBackground)}\n                swipeGesture={target.kind === \"agent\" ? swipeForwardGesture : undefined}\n                pullGesture={endPull.gesture}\n                pullShift={endPull.shift}",
+          "new": "                />\n              ) : null}\n              <ChatMessageList\n                bubbleSurface={chatBackground}\n                swipeGesture={target.kind === \"agent\" ? swipeForwardGesture : undefined}\n                pullGesture={endPull.gesture}\n                pullShift={endPull.shift}"
+        }
+      ]
+    },
+    {
+      "pr": 40973,
+      "path": "apps/mobile/src/features/chat/screens/side-question-screen.tsx",
+      "rules": [
+        {
+          "old": "import Animated from \"react-native-reanimated\";\nimport { useSafeAreaInsets } from \"react-native-safe-area-context\";\nimport { ChatAgentNotice } from \"@/features/chat/components/chat-agent-notice\";\nimport { ChatComposer } from \"@/features/chat/components/chat-composer\";\nimport { ChatHeader } from \"@/features/chat/components/chat-header\";\nimport { ChatMessageList } from \"@/features/chat/components/chat-message-list\";",
+          "new": "import Animated from \"react-native-reanimated\";\nimport { useSafeAreaInsets } from \"react-native-safe-area-context\";\nimport { ChatAgentNotice } from \"@/features/chat/components/chat-agent-notice\";\nimport { ChatBackdropLayer, useChatScreenBackground } from \"@/features/chat/components/chat-backdrop-layer\";\nimport { ChatComposer } from \"@/features/chat/components/chat-composer\";\nimport { ChatHeader } from \"@/features/chat/components/chat-header\";\nimport { ChatMessageList } from \"@/features/chat/components/chat-message-list\";"
+        },
+        {
+          "old": "  const keyboardOffset = composerKeyboardOffset(insets.bottom);\n  const reducedTransparency = useReducedTransparency();\n  const liquidGlassAvailable = isLiquidGlassAvailable() && !reducedTransparency;\n  const [foreground, muted, fieldBackground, raised, action, actionForeground, background] = useThemeColor([\n    \"foreground\",\n    \"muted\",\n    \"default\",\n    \"surface-tertiary\",\n    \"accent\",\n    \"accent-foreground\",\n    \"background\",\n  ]);\n  const appActive = useAppActive();\n  const lastUserId = messages.findLast((row) => row.kind === \"message\" && row.author === \"user\")?.id ?? null;\n  const motion = useChatMotion(insets.top + 84, keyboardOffset, true, messages.length > 0, lastUserId);",
+          "new": "  const keyboardOffset = composerKeyboardOffset(insets.bottom);\n  const reducedTransparency = useReducedTransparency();\n  const liquidGlassAvailable = isLiquidGlassAvailable() && !reducedTransparency;\n  const [foreground, muted, fieldBackground, raised, action, actionForeground] = useThemeColor([\n    \"foreground\",\n    \"muted\",\n    \"default\",\n    \"surface-tertiary\",\n    \"accent\",\n    \"accent-foreground\",\n  ]);\n  const chatBackground = useChatScreenBackground();\n  const appActive = useAppActive();\n  const lastUserId = messages.findLast((row) => row.kind === \"message\" && row.author === \"user\")?.id ?? null;\n  const motion = useChatMotion(insets.top + 84, keyboardOffset, true, messages.length > 0, lastUserId);"
+        },
+        {
+          "old": "    ) : null;\n\n  return (\n    <View className=\"flex-1\" style={{ backgroundColor: background }}>\n      <KeyboardGestureArea\n        style={{ flex: 1 }}\n        textInputNativeID=\"chat-composer-input\"",
+          "new": "    ) : null;\n\n  return (\n    <View className=\"flex-1\" style={{ backgroundColor: chatBackground }}>\n      <ChatBackdropLayer variant=\"chat\" active={isFocused} />\n      <KeyboardGestureArea\n        style={{ flex: 1 }}\n        textInputNativeID=\"chat-composer-input\""
+        },
+        {
+          "old": "          foreground={foreground}\n          liquidGlassAvailable={liquidGlassAvailable}\n          topInset={insets.top}\n          onBack={leave}\n        />\n        <ChatMessageList\n          bubbleSurface={String(background)}\n          agents={serverAgents}\n          target={target}\n          motion={motion}",
+          "new": "          foreground={foreground}\n          liquidGlassAvailable={liquidGlassAvailable}\n          topInset={insets.top}\n          chatBackground={chatBackground}\n          onBack={leave}\n        />\n        <ChatMessageList\n          bubbleSurface={chatBackground}\n          agents={serverAgents}\n          target={target}\n          motion={motion}"
+        }
+      ]
+    },
+    {
+      "pr": 40973,
+      "path": "apps/mobile/src/features/servers/screens/agent-task-screen.tsx",
+      "rules": [
+        {
+          "old": "} from \"@/features/chat/components/browser-secret-card\";\nimport type { ApprovalDecision, ApprovalScope } from \"@/features/chat/components/chat-approval-card\";\nimport { ChatAttachmentPanel } from \"@/features/chat/components/chat-attachment-panel\";\nimport { ChatComposer } from \"@/features/chat/components/chat-composer\";\nimport { ChatEndPullRing, useChatEndPull } from \"@/features/chat/components/chat-end-pull\";\nimport { ChatGlassIconButton } from \"@/features/chat/components/chat-glass-icon-button\";",
+          "new": "} from \"@/features/chat/components/browser-secret-card\";\nimport type { ApprovalDecision, ApprovalScope } from \"@/features/chat/components/chat-approval-card\";\nimport { ChatAttachmentPanel } from \"@/features/chat/components/chat-attachment-panel\";\nimport { ChatBackdropLayer, useChatScreenBackground } from \"@/features/chat/components/chat-backdrop-layer\";\nimport { ChatComposer } from \"@/features/chat/components/chat-composer\";\nimport { ChatEndPullRing, useChatEndPull } from \"@/features/chat/components/chat-end-pull\";\nimport { ChatGlassIconButton } from \"@/features/chat/components/chat-glass-icon-button\";"
+        },
+        {
+          "old": "\nfunction ThreadDropFrame({\n  background,\n  dropEnabled,\n  attachments,\n  panel,\n  children,\n}: {\n  background: string;\n  dropEnabled: boolean;\n  attachments: ChatAttachments;\n  panel: ReactNode;\n  children: ReactNode;\n}) {\n  return (\n    <View className=\"flex-1\" style={{ backgroundColor: background }}>\n      <ChatDropTarget enabled={dropEnabled} onDropFiles={(dropped) => addPastedFiles(attachments, dropped)}>\n        {children}\n      </ChatDropTarget>",
+          "new": "\nfunction ThreadDropFrame({\n  background,\n  focused,\n  dropEnabled,\n  attachments,\n  panel,\n  children,\n}: {\n  background: string;\n  focused: boolean;\n  dropEnabled: boolean;\n  attachments: ChatAttachments;\n  panel: ReactNode;\n  children: ReactNode;\n}) {\n  return (\n    <View className=\"flex-1\" style={{ backgroundColor: background }}>\n      <ChatBackdropLayer variant=\"chat\" active={focused} />\n      <ChatDropTarget enabled={dropEnabled} onDropFiles={(dropped) => addPastedFiles(attachments, dropped)}>\n        {children}\n      </ChatDropTarget>"
+        },
+        {
+          "old": "  const keyboardOffset = composerKeyboardOffset(insets.bottom);\n  const reducedTransparency = useReducedTransparency();\n  const liquidGlassAvailable = isLiquidGlassAvailable() && !reducedTransparency;\n  const [foreground, muted, fieldBackground, raised, action, actionForeground, background] = useThemeColor([\n    \"foreground\",\n    \"muted\",\n    \"default\",\n    \"surface-tertiary\",\n    \"accent\",\n    \"accent-foreground\",\n    \"background\",\n  ]);\n  const appActive = useAppActive();\n  const [draft, setDraft] = useState(\"\");\n  const [sendError, setSendError] = useState<string | null>(null);",
+          "new": "  const keyboardOffset = composerKeyboardOffset(insets.bottom);\n  const reducedTransparency = useReducedTransparency();\n  const liquidGlassAvailable = isLiquidGlassAvailable() && !reducedTransparency;\n  const [foreground, muted, fieldBackground, raised, action, actionForeground] = useThemeColor([\n    \"foreground\",\n    \"muted\",\n    \"default\",\n    \"surface-tertiary\",\n    \"accent\",\n    \"accent-foreground\",\n  ]);\n  const chatBackground = useChatScreenBackground();\n  const appActive = useAppActive();\n  const [draft, setDraft] = useState(\"\");\n  const [sendError, setSendError] = useState<string | null>(null);"
+        },
+        {
+          "old": "\n  return (\n    <ThreadDropFrame\n      background={background}\n      dropEnabled={isFocused && filesAllowed && canSend && !secretRequest && !secretQuestion && !dictating}\n      attachments={attachments}\n      panel={",
+          "new": "\n  return (\n    <ThreadDropFrame\n      background={chatBackground}\n      focused={isFocused}\n      dropEnabled={isFocused && filesAllowed && canSend && !secretRequest && !secretQuestion && !dictating}\n      attachments={attachments}\n      panel={"
+        },
+        {
+          "old": "          foreground={foreground}\n          liquidGlassAvailable={liquidGlassAvailable}\n          topInset={insets.top}\n          onBack={leaveTask}\n        />\n        <ChatMessageList\n          bubbleSurface={String(background)}\n          pullGesture={endPull.gesture}\n          pullShift={endPull.shift}\n          setTouchedPress={endPull.setTouchedPress}",
+          "new": "          foreground={foreground}\n          liquidGlassAvailable={liquidGlassAvailable}\n          topInset={insets.top}\n          chatBackground={chatBackground}\n          onBack={leaveTask}\n        />\n        <ChatMessageList\n          bubbleSurface={chatBackground}\n          pullGesture={endPull.gesture}\n          pullShift={endPull.shift}\n          setTouchedPress={endPull.setTouchedPress}"
+        },
+        {
+          "old": "          {sendError ? (\n            <Typography.Paragraph\n              accessibilityRole=\"alert\"\n              className=\"bg-background py-2 text-danger-text\"\n              style={{ paddingLeft: insets.left + 16, paddingRight: insets.right + 16 }}\n            >\n              {sendError}\n            </Typography.Paragraph>",
+          "new": "          {sendError ? (\n            <Typography.Paragraph\n              accessibilityRole=\"alert\"\n              className=\"py-2 text-danger-text\"\n              style={{\n                backgroundColor: chatBackground,\n                paddingLeft: insets.left + 16,\n                paddingRight: insets.right + 16,\n              }}\n            >\n              {sendError}\n            </Typography.Paragraph>"
+        }
+      ]
+    },
+    {
+      "pr": 40973,
+      "path": "apps/mobile/src/features/settings/components/appearance-preview.tsx",
+      "rules": [
+        {
+          "old": "import { useIsFocused } from \"expo-router\";\nimport { Typography } from \"heroui-native\";\nimport { useThemeColor } from \"heroui-native/hooks\";\nimport type { ComponentType } from \"react\";\nimport { View } from \"react-native\";\nimport { useCSSVariable, useUniwind } from \"uniwind\";\nimport {\n  ChatBackdropLayer,\n  useBackdropReplyFill,\n  useChatBackdropBase,\n} from \"@/features/chat/components/chat-backdrop-layer\";\nimport { readableOn } from \"@/features/onboarding/model/onboarding-colors\";\nimport { useChatBackdrop } from \"@/features/settings/model/chat-backdrop\";\nimport { useChatBackgroundColor } from \"@/features/settings/model/chat-background\";\nimport {\n  useMemoryChangesDisplayPreference,\n  useThinkingDisplayPreference,",
+          "new": "import { useIsFocused } from \"expo-router\";\nimport { Typography } from \"heroui-native\";\nimport type { ComponentType } from \"react\";\nimport { View } from \"react-native\";\nimport { useCSSVariable, useUniwind } from \"uniwind\";\nimport {\n  ChatBackdropLayer,\n  useBackdropReplyFill,\n  useChatBackdropBase,\n  useChatScreenBackground,\n} from \"@/features/chat/components/chat-backdrop-layer\";\nimport { readableOn } from \"@/features/onboarding/model/onboarding-colors\";\nimport { useChatBackdrop } from \"@/features/settings/model/chat-backdrop\";\nimport {\n  useMemoryChangesDisplayPreference,\n  useThinkingDisplayPreference,"
+        },
+        {
+          "old": "  const surface = String(surfaceColor);\n  const control = String(controlColor);\n  const muted = String(mutedColor);\n  const background = String(useThemeColor(\"background\"));\n  const backdropBase = useChatBackdropBase();\n  const chatBackground = useChatBackgroundColor();\n  const base = backdropBase ?? chatBackground ?? background;\n  const plain =\n    seeThrough && backdropBase !== null ? `${control}99` : (mixColor(base, control, PLAIN_BUBBLE_SHARE) ?? control);\n  const reply = useBackdropReplyFill() ?? plain;",
+          "new": "  const surface = String(surfaceColor);\n  const control = String(controlColor);\n  const muted = String(mutedColor);\n  const backdropBase = useChatBackdropBase();\n  const base = useChatScreenBackground();\n  const plain =\n    seeThrough && backdropBase !== null ? `${control}99` : (mixColor(base, control, PLAIN_BUBBLE_SHARE) ?? control);\n  const reply = useBackdropReplyFill() ?? plain;"
+        }
+      ]
+    }
+  ]
+}
